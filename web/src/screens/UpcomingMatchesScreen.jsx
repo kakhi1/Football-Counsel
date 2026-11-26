@@ -3,6 +3,31 @@ import { useApp } from '../context/AppContext';
 import { fetchMatches, syncUpcomingFixtures } from '../services/api';
 import MarqueeHeroCard from '../components/MarqueeHeroCard';
 import MinimalFixtureCard from '../components/MinimalFixtureCard';
+import { BallSpinner } from '../components/Brand';
+
+const LEAGUES = [
+  'All',
+  'Premier League',
+  'LaLiga',
+  'Serie A',
+  'Bundesliga',
+  'Ligue 1',
+  'Champions League',
+  'Europa League'
+];
+
+const sameLeague = (a = '', b = '') =>
+  a.toLowerCase().replace(/\s+/g, '') === b.toLowerCase().replace(/\s+/g, '');
+
+const isMidweek = (m) => {
+  try {
+    const clean = (m.match_time || '').split('T')[0].split(' ')[0];
+    const day = new Date(clean).getUTCDay();
+    return day === 2 || day === 3 || day === 4;
+  } catch {
+    return false;
+  }
+};
 
 export default function UpcomingMatchesScreen() {
   const {
@@ -14,15 +39,17 @@ export default function UpcomingMatchesScreen() {
     dbStats,
     user,
     unlockedMatchIds,
-    selectMatchForAnalysis
+    selectMatchForAnalysis,
+    setCurrentScreen
   } = useApp();
 
   const [feedMode, setFeedMode] = useState('curated'); // 'curated' | 'all'
   const [selectedLeague, setSelectedLeague] = useState('All');
-  const [curatedTab, setCuratedTab] = useState('All Marquee'); // 'All Marquee' | 'Midweek' | 'Weekend'
+  const [curatedTab, setCuratedTab] = useState('All'); // 'All' | 'Midweek' | 'Weekend'
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = async () => {
+    if (refreshing) return;
     setRefreshing(true);
     try {
       await syncUpcomingFixtures();
@@ -43,456 +70,238 @@ export default function UpcomingMatchesScreen() {
     }
   };
 
-  const leagues = [
-    'All',
-    'Premier League',
-    'LaLiga',
-    'Serie A',
-    'Bundesliga',
-    'Ligue 1',
-    'Champions League',
-    'Europa League'
-  ];
+  const filterByLeague = (list = []) =>
+    selectedLeague === 'All' ? list : list.filter((m) => sameLeague(m.competition, selectedLeague));
 
-  const filterByLeague = (list = []) => {
-    if (selectedLeague === 'All') return list;
-    return list.filter(m =>
-      (m.competition || '').toLowerCase().replace(/\s+/g, '') ===
-      selectedLeague.toLowerCase().replace(/\s+/g, '')
-    );
-  };
-
+  // What the chip and call-to-action on each card say, based on the visitor's access (Strict Sign-In Gate).
   const getMatchAccessMeta = (match) => {
-    const isUnlocked = unlockedMatchIds.includes(match.id);
-
-    if (isUnlocked) {
-      return {
-        state: 'unlocked',
-        badgeText: 'Unlocked • Ready',
-        badgeStyle:
-          'bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#059669] dark:text-[#10B981] border-[#A7F3D0] dark:border-[#10B981]/30',
-        icon: 'check_circle',
-        ctaText: 'Open AI Summary & Chat',
-        ctaStyle:
-          'bg-[#059669] hover:bg-[#047857] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#0B0F17]'
-      };
-    }
-
-    if (user.isPro) {
-      return {
-        state: 'pro',
-        badgeText: 'Pro Unlimited',
-        badgeStyle:
-          'bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#059669] dark:text-[#10B981] border-[#A7F3D0] dark:border-[#10B981]/30',
-        icon: 'workspace_premium',
-        ctaText: 'AI Summary & Chat',
-        ctaStyle:
-          'bg-[#059669] hover:bg-[#047857] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#0B0F17]'
-      };
-    }
-
+    const matchId = String(match.id);
     if (!user.isAuthenticated) {
-      if (unlockedMatchIds.length < 1) {
-        return {
-          state: 'free_first',
-          badgeText: '1st Game Free • No Login',
-          badgeStyle:
-            'bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#059669] dark:text-[#10B981] border-[#A7F3D0] dark:border-[#10B981]/30',
-          icon: 'bolt',
-          ctaText: 'AI Summary & Chat (Free)',
-          ctaStyle:
-            'bg-[#059669] hover:bg-[#047857] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#0B0F17]'
-        };
-      }
-      return {
-        state: 'signin_gate',
-        badgeText: 'Sign In to Unlock (Free)',
-        badgeStyle:
-          'bg-[#F0F9FF] dark:bg-[#0EA5E9]/15 text-[#0284C7] dark:text-[#0EA5E9] border-[#BAE6FD] dark:border-[#0EA5E9]/30',
-        icon: 'lock',
-        ctaText: 'Sign In for AI Summary & Chat',
-        ctaStyle:
-          'bg-[#0284C7] hover:bg-[#0369A1] dark:bg-[#0EA5E9] dark:hover:bg-[#0284C7] text-white dark:text-[#0B0F17]'
-      };
+      return { chip: 'fc-chip-plain', icon: 'lock', label: 'Sign in to analyze', cta: 'Sign in (free)' };
     }
-
-    if (unlockedMatchIds.length < 3) {
-      const remaining = 3 - unlockedMatchIds.length;
-      return {
-        state: 'member_free',
-        badgeText: `${remaining} Free Daily ${remaining === 1 ? 'Game' : 'Games'} Left`,
-        badgeStyle:
-          'bg-[#ECFDF5] dark:bg-[#10B981]/15 text-[#059669] dark:text-[#10B981] border-[#A7F3D0] dark:border-[#10B981]/30',
-        icon: 'analytics',
-        ctaText: `AI Summary & Chat (${unlockedMatchIds.length + 1}/3 Free)`,
-        ctaStyle:
-          'bg-[#059669] hover:bg-[#047857] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#0B0F17]'
-      };
+    if (unlockedMatchIds.includes(matchId)) {
+      return { chip: 'fc-chip-ok', icon: 'lock_open', label: 'Unlocked today', cta: 'Open analysis' };
     }
-
-    return {
-      state: 'pro_gate',
-      badgeText: 'Daily Quota Reached (3/3)',
-      badgeStyle:
-        'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
-      icon: 'workspace_premium',
-      ctaText: 'Upgrade to Pro to Analyze',
-      ctaStyle:
-        'bg-amber-500 hover:bg-amber-600 text-slate-950'
-    };
+    if (user.isPro) {
+      return { chip: 'fc-chip-pro', icon: 'workspace_premium', label: 'Pro', cta: 'Run AI Agents' };
+    }
+    const total = 3;
+    if (unlockedMatchIds.length < total) {
+      const remaining = total - unlockedMatchIds.length;
+      return { chip: 'fc-chip-info', icon: 'ball', label: `${remaining} of ${total} left today`, cta: 'Run AI Agents' };
+    }
+    return { chip: 'fc-chip-pro', icon: 'workspace_premium', label: 'Daily limit reached', cta: 'Pro · $7/mo' };
   };
 
-  // Derive Hero match
+  // Featured match
   const rawHero = curatedData?.hero_match || (matches.length > 0 ? matches[0] : null);
-  const heroMatchesLeague = rawHero && (selectedLeague === 'All' ||
-    (rawHero.competition || '').toLowerCase().replace(/\s+/g, '') ===
-    selectedLeague.toLowerCase().replace(/\s+/g, ''));
-  const heroMatch = heroMatchesLeague ? rawHero : null;
+  const heroMatch =
+    rawHero && (selectedLeague === 'All' || sameLeague(rawHero.competition, selectedLeague)) ? rawHero : null;
 
-  // Derive Midweek and Weekend fixtures
-  const rawMidweek = curatedData?.midweek || matches.filter(m => {
-    try {
-      const clean = (m.match_time || '').split('T')[0].split(' ')[0];
-      const d = new Date(clean);
-      const day = d.getUTCDay();
-      return day === 2 || day === 3 || day === 4;
-    } catch {
-      return false;
-    }
-  });
-
-  const rawWeekend = curatedData?.weekend || matches.filter(m => {
-    try {
-      const clean = (m.match_time || '').split('T')[0].split(' ')[0];
-      const d = new Date(clean);
-      const day = d.getUTCDay();
-      return day !== 2 && day !== 3 && day !== 4;
-    } catch {
-      return true;
-    }
-  });
-
-  // Filter and deduplicate against hero match
-  const midweekFixtures = filterByLeague(rawMidweek).filter(m => m.id !== heroMatch?.id);
-  const weekendFixtures = filterByLeague(rawWeekend).filter(m => m.id !== heroMatch?.id);
+  // Midweek (Tue–Thu) and weekend groups, without the featured match
+  const rawMidweek = curatedData?.midweek || matches.filter(isMidweek);
+  const rawWeekend = curatedData?.weekend || matches.filter((m) => !isMidweek(m));
+  const midweekFixtures = filterByLeague(rawMidweek).filter((m) => m.id !== heroMatch?.id);
+  const weekendFixtures = filterByLeague(rawWeekend).filter((m) => m.id !== heroMatch?.id);
   const allFilteredFixtures = filterByLeague(matches);
 
-  const showMidweek = curatedTab === 'All Marquee' || curatedTab === 'Midweek';
-  const showWeekend = curatedTab === 'All Marquee' || curatedTab === 'Weekend';
+  const showMidweek = curatedTab === 'All' || curatedTab === 'Midweek';
+  const showWeekend = curatedTab === 'All' || curatedTab === 'Weekend';
+
+  // Free-analysis allowance
+  const freeTotal = 3;
+  const freeUsed = user.isAuthenticated ? Math.min(unlockedMatchIds.length, freeTotal) : 0;
+  const historyCount = dbStats.metrics?.matches;
+
+  const grid = (list) => (
+    <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+      {list.map((match, i) => (
+        <MinimalFixtureCard
+          key={match.id}
+          match={match}
+          accessMeta={getMatchAccessMeta(match)}
+          onSelectMatch={selectMatchForAnalysis}
+          delay={Math.min(i, 8) * 0.05}
+        />
+      ))}
+    </div>
+  );
+
+  const sectionTitle = (title, sub) => (
+    <div className="flex items-baseline gap-3">
+      <h2 className="fc-display m-0 text-[22px] font-semibold">{title}</h2>
+      <span className="fc-num text-[14px] text-muted">{sub}</span>
+    </div>
+  );
+
+  const emptyNote = (text) => (
+    <div className="fc-surface rounded-[16px] p-7 text-center text-[14px] text-muted">{text}</div>
+  );
 
   return (
-    <div className="flex-1 flex flex-col items-center pt-3 pb-24 md:py-6 px-3 sm:px-6 lg:px-8 max-w-[1040px] mx-auto w-full overflow-y-auto custom-scroll transition-colors duration-200">
-      
-      {/* 1. Top Header & Matchday Intelligence Banner */}
-      <section className="w-full bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-4 sm:p-5 shadow-xs mb-4 transition-colors">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[#ECFDF5] dark:bg-[#10B981]/10 border border-[#A7F3D0] dark:border-[#10B981]/30 text-[#059669] dark:text-[#10B981] text-[11px] font-mono font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#059669] dark:bg-[#10B981] animate-pulse" />
-              <span>
-                MATCHDAY HOME • POWERED BY {dbStats.metrics?.matches || '1,636'} HISTORICAL MATCHES
-              </span>
+    <div className="flex-1 overflow-y-auto custom-scroll">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-16 flex flex-col gap-7">
+
+        {/* Page heading */}
+        <section className="fc-rise flex items-end justify-between gap-6 flex-wrap">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-muted">
+              <span className="fc-live" />
+              {historyCount
+                ? `Built on ${Number(historyCount).toLocaleString()} historical matches`
+                : 'Live upcoming fixtures'}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] tracking-tight">
-              Curated Matchday Intelligence
-            </h1>
-            <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8]">
-              100% live upcoming fixtures for the next 2 weeks across Europe's top 5 leagues, UCL & UEL — complete with live standings, expected formations, and AI tactical models.
+            <h1 className="fc-display m-0 text-[32px] sm:text-[44px] leading-[1.05] font-bold">This week's fixtures</h1>
+            <p className="m-0 text-[16px] leading-relaxed text-muted max-w-[560px]">
+              Pick a match to get an AI tactical read built on historical data. Three free analyses every day once you sign in.
             </p>
           </div>
+          <button type="button" className="fc-btn fc-btn-ghost" onClick={handleRefresh} aria-busy={refreshing}>
+            {refreshing ? (
+              <BallSpinner size={20} />
+            ) : (
+              <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 18 }}>sync</span>
+            )}
+            {refreshing ? 'Syncing…' : 'Refresh'}
+          </button>
+        </section>
 
-          {/* Access Funnel Badge + Free API Sync Button */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-[#F8FAFC] dark:bg-[#0B0F17] border border-[#E2E8F0] dark:border-[#1E293B] rounded-xl p-3 shrink-0">
-            <div className="flex flex-col gap-1 pr-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                <span className="material-symbols-outlined text-[16px] text-[#059669] dark:text-[#10B981]">
-                  {user.isPro ? 'workspace_premium' : user.isAuthenticated ? 'verified_user' : 'person_outline'}
-                </span>
-                <span>
-                  {user.isPro
-                    ? 'Pro Tactician (Unlimited)'
-                    : user.isAuthenticated
-                    ? `${user.name} • ${Math.max(0, 3 - unlockedMatchIds.length)}/3 Free Left`
-                    : unlockedMatchIds.length === 0
-                    ? 'Guest Pass: 1st Match Free'
-                    : 'Guest Pass Used (1/1)'}
-                </span>
-              </div>
-              <span className="text-[11px] font-mono text-[#64748B] dark:text-[#94A3B8]">
-                {user.isPro
-                  ? 'All upcoming matches & AI chat unlocked'
-                  : user.isAuthenticated
-                  ? '3 daily matches included • 4th+ requires Pro'
-                  : unlockedMatchIds.length === 0
-                  ? 'Click any upcoming game for AI Summary & Chat'
-                  : 'Sign in for free to unlock 2 more matches today'}
-              </span>
+        {/* View switches and league filter */}
+        <section className="fc-rise flex flex-col gap-3" style={{ animationDelay: '0.06s' }}>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="fc-seg-wrap" role="group" aria-label="Fixture list">
+              <button type="button" className={`fc-seg ${feedMode === 'curated' ? 'on' : ''}`} aria-pressed={feedMode === 'curated'} onClick={() => setFeedMode('curated')}>
+                <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 18 }}>stars</span>
+                Top picks
+              </button>
+              <button type="button" className={`fc-seg ${feedMode === 'all' ? 'on' : ''}`} aria-pressed={feedMode === 'all'} onClick={() => setFeedMode('all')}>
+                <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 18 }}>view_agenda</span>
+                All fixtures <span className="fc-num text-muted">{matches.length}</span>
+              </button>
             </div>
 
-            <button
-              onClick={handleRefresh}
-              disabled={refreshing}
-              title="Sync upcoming fixtures from Free API"
-              className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] dark:text-[#94A3B8] hover:text-[#059669] dark:hover:text-[#10B981] transition-colors self-center flex items-center gap-1.5 text-xs font-mono"
-            >
-              <span className={`material-symbols-outlined text-[17px] ${refreshing ? 'animate-spin' : ''}`}>
-                sync
-              </span>
-              <span className="hidden sm:inline">{refreshing ? 'Syncing...' : 'Sync API'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 3-Step User Flow Indicator */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4 pt-3.5 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs bg-[#ECFDF5] dark:bg-[#10B981]/10 border-[#A7F3D0] dark:border-[#10B981]/40 text-[#059669] dark:text-[#10B981] font-semibold">
-            <span className="w-5 h-5 rounded-full bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#0B0F17] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-              1
-            </span>
-            <span><strong>Pick an Upcoming Game</strong> from curated schedule</span>
-          </div>
-
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs bg-[#F8FAFC] dark:bg-[#0E1420] border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] dark:text-[#94A3B8]">
-            <span className="w-5 h-5 rounded-full bg-[#0284C7] dark:bg-[#0EA5E9] text-white dark:text-[#0B0F17] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-              2
-            </span>
-            <span><strong>Read AI Tactical Summary</strong> & Win Probabilities</span>
-          </div>
-
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs bg-[#F8FAFC] dark:bg-[#0E1420] border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] dark:text-[#94A3B8]">
-            <span className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-              3
-            </span>
-            <span><strong>Chat & Ask Counsel AI</strong> about the clash</span>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. View Toggle & Tab Filter Bar */}
-      <div className="w-full space-y-2.5 mb-4">
-        
-        {/* Feed Mode Toggle & Chronological Tabs */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* Feed View Switcher */}
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#131B2E] border border-slate-200 dark:border-[#1E293B] text-xs font-mono">
-            <button
-              onClick={() => setFeedMode('curated')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
-                feedMode === 'curated'
-                  ? 'bg-white dark:bg-[#0B0F17] text-[#059669] dark:text-[#10B981] font-bold shadow-xs'
-                  : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
-              <span>Curated Matchday Feed</span>
-            </button>
-            <button
-              onClick={() => setFeedMode('all')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
-                feedMode === 'all'
-                  ? 'bg-white dark:bg-[#0B0F17] text-[#059669] dark:text-[#10B981] font-bold shadow-xs'
-                  : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[16px]">view_agenda</span>
-              <span>All Fixtures ({matches.length})</span>
-            </button>
-          </div>
-
-          {/* Curated Chronological Filter Tabs (Midweek / Weekend) */}
-          {feedMode === 'curated' && (
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono">
-              {['All Marquee', 'Midweek', 'Weekend'].map((tab) => {
-                const active = curatedTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    onClick={() => setCuratedTab(tab)}
-                    className={`px-3 py-1.5 rounded-lg border transition-all ${
-                      active
-                        ? 'bg-[#059669] dark:bg-[#10B981] text-white dark:text-[#0B0F17] border-transparent font-semibold shadow-xs'
-                        : 'bg-white dark:bg-[#131B2E] text-[#64748B] dark:text-[#94A3B8] border-[#E2E8F0] dark:border-[#1E293B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
-                    }`}
-                  >
+            {feedMode === 'curated' && (
+              <div className="fc-seg-wrap" role="group" aria-label="Part of the week">
+                {['All', 'Midweek', 'Weekend'].map((tab) => (
+                  <button key={tab} type="button" className={`fc-seg ${curatedTab === tab ? 'on' : ''}`} aria-pressed={curatedTab === tab} onClick={() => setCuratedTab(tab)}>
                     {tab}
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Competition Filter Pills */}
-        <div className="w-full flex items-center justify-between gap-2 overflow-x-auto custom-scroll pb-1">
-          <div className="flex items-center gap-1.5">
-            {leagues.map((league) => {
-              const active = selectedLeague === league;
-              return (
-                <button
-                  key={league}
-                  onClick={() => setSelectedLeague(league)}
-                  className={`px-3 py-1 rounded-full text-xs font-mono transition-all whitespace-nowrap ${
-                    active
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold shadow-xs'
-                      : 'bg-white dark:bg-[#131B2E] text-[#64748B] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F8FAFC] border border-[#E2E8F0] dark:border-[#1E293B]'
-                  }`}
-                >
-                  {league}
-                </button>
-              );
-            })}
+                ))}
+              </div>
+            )}
           </div>
 
-          <span className="hidden sm:inline-block text-xs font-mono text-[#64748B] dark:text-[#94A3B8] shrink-0">
-            {feedMode === 'curated'
-              ? `${(heroMatch ? 1 : 0) + midweekFixtures.length + weekendFixtures.length} curated games`
-              : `${allFilteredFixtures.length} upcoming games`}
-          </span>
-        </div>
-      </div>
-
-      {/* Loading Skeleton */}
-      {loadingMatches && matches.length === 0 && (
-        <div className="w-full space-y-4 animate-pulse">
-          <div className="bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-6 h-56 flex flex-col justify-between" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {[1, 2, 3, 4].map(n => (
-              <div key={n} className="bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-xl p-5 h-44 flex flex-col justify-between" />
+          <div role="group" aria-label="Filter by league" className="flex gap-2 overflow-x-auto custom-scroll -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
+            {LEAGUES.map((league) => (
+              <button
+                key={league}
+                type="button"
+                className={`fc-pill ${selectedLeague === league ? 'on' : ''}`}
+                aria-pressed={selectedLeague === league}
+                onClick={() => setSelectedLeague(league)}
+              >
+                {league}
+              </button>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* Empty State */}
-      {!loadingMatches && matches.length === 0 && (
-        <div className="w-full bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-8 text-center space-y-3">
-          <span className="material-symbols-outlined text-4xl text-[#64748B] dark:text-[#94A3B8]">
-            sports_soccer
-          </span>
-          <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-            Connecting to Upcoming Fixtures Feed...
-          </h3>
-          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] max-w-md mx-auto">
-            Synchronizing upcoming games and historical statistical models. Please ensure `python api.py` is running.
-          </p>
-          <button
-            onClick={handleRefresh}
-            className="px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-semibold transition-all active:scale-95"
-          >
-            Sync Upcoming Fixtures
-          </button>
-        </div>
-      )}
-
-      {/* 3. Curated Matchday Feed View */}
-      {feedMode === 'curated' && !loadingMatches && (
-        <div className="w-full space-y-6">
-          
-          {/* Hero Spotlight Marquee Fixture */}
-          {heroMatch && (
-            <section className="w-full space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] px-1">
-                <span className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#10B981]">
-                  <span className="material-symbols-outlined text-[16px]">stars</span>
-                  <span>Featured Match of the Week</span>
-                </span>
-                <span>Max Impact Clashes</span>
-              </div>
-              <MarqueeHeroCard
-                match={heroMatch}
-                onSelectMatch={selectMatchForAnalysis}
-              />
-            </section>
-          )}
-
-          {/* Midweek Magic Section (Tue - Thu) */}
-          {showMidweek && midweekFixtures.length > 0 && (
-            <section className="w-full space-y-3">
-              <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#1E293B] pb-2 px-1">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px] text-[#0284C7] dark:text-[#0EA5E9]">
-                    event_upcoming
-                  </span>
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#0F172A] dark:text-[#F8FAFC]">
-                    Midweek Magic (Tue – Thu)
-                  </h3>
-                </div>
-                <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8]">
-                  {midweekFixtures.length} matches
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {midweekFixtures.map((match) => (
-                  <MinimalFixtureCard
-                    key={match.id}
-                    match={match}
-                    accessMeta={getMatchAccessMeta(match)}
-                    onSelectMatch={selectMatchForAnalysis}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Weekend Showdowns Section (Fri - Mon) */}
-          {showWeekend && weekendFixtures.length > 0 && (
-            <section className="w-full space-y-3">
-              <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#1E293B] pb-2 px-1">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px] text-[#059669] dark:text-[#10B981]">
-                    sports_soccer
-                  </span>
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-[#0F172A] dark:text-[#F8FAFC]">
-                    Weekend Showdowns (Fri – Sun)
-                  </h3>
-                </div>
-                <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8]">
-                  {weekendFixtures.length} matches
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {weekendFixtures.map((match) => (
-                  <MinimalFixtureCard
-                    key={match.id}
-                    match={match}
-                    accessMeta={getMatchAccessMeta(match)}
-                    onSelectMatch={selectMatchForAnalysis}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* No matches for active filters */}
-          {!heroMatch && midweekFixtures.length === 0 && weekendFixtures.length === 0 && matches.length > 0 && (
-            <div className="w-full p-8 text-center text-xs font-mono text-[#64748B] dark:text-[#94A3B8] bg-white dark:bg-[#131B2E] rounded-xl border border-[#E2E8F0] dark:border-[#1E293B]">
-              No curated fixtures found for {selectedLeague} under {curatedTab}. Try switching tabs or selecting 'All' leagues.
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 4. All Fixtures View Mode */}
-      {feedMode === 'all' && !loadingMatches && (
-        <section className="w-full grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {allFilteredFixtures.map((match) => (
-            <MinimalFixtureCard
-              key={match.id}
-              match={match}
-              accessMeta={getMatchAccessMeta(match)}
-              onSelectMatch={selectMatchForAnalysis}
-            />
-          ))}
-          {allFilteredFixtures.length === 0 && matches.length > 0 && (
-            <div className="col-span-full p-8 text-center text-xs font-mono text-[#64748B] dark:text-[#94A3B8] bg-white dark:bg-[#131B2E] rounded-xl border border-[#E2E8F0] dark:border-[#1E293B]">
-              No upcoming fixtures found for {selectedLeague}.
-            </div>
-          )}
         </section>
-      )}
 
+        {/* Loading */}
+        {loadingMatches && matches.length === 0 && (
+          <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading fixtures">
+            <div className="fc-skeleton h-[240px] rounded-[20px]" />
+            <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+              {[1, 2, 3].map((n) => <div key={n} className="fc-skeleton h-[200px]" />)}
+            </div>
+          </div>
+        )}
+
+        {/* Nothing loaded at all */}
+        {!loadingMatches && matches.length === 0 && (
+          <div className="fc-surface rounded-[20px] p-10 flex flex-col items-center text-center gap-4">
+            <span className="material-symbols-outlined text-muted" aria-hidden="true" style={{ fontSize: 44 }}>sports_soccer</span>
+            <h2 className="fc-display m-0 text-[20px] font-semibold">No fixtures yet</h2>
+            <p className="m-0 text-[14px] leading-relaxed text-muted max-w-[420px]">
+              We couldn't load upcoming games. Check that the backend server is running, then sync again.
+            </p>
+            <button type="button" className="fc-btn fc-btn-primary" onClick={handleRefresh}>
+              {refreshing && <BallSpinner size={20} />}
+              Sync fixtures
+            </button>
+          </div>
+        )}
+
+        {/* Top picks */}
+        {feedMode === 'curated' && !loadingMatches && matches.length > 0 && (
+          <>
+            {heroMatch && <MarqueeHeroCard match={heroMatch} onSelectMatch={selectMatchForAnalysis} />}
+
+            {/* Free-analysis allowance */}
+            <section className="fc-surface fc-rise rounded-[16px] px-5 py-[18px] flex items-center gap-4 flex-wrap" style={{ animationDelay: '0.12s' }}>
+              <span className={`w-10 h-10 rounded-[12px] inline-flex items-center justify-center ${user.isPro ? 'bg-pro-soft text-pro' : 'bg-info-soft text-info'}`}>
+                <span className="material-symbols-outlined" aria-hidden="true">{user.isPro ? 'workspace_premium' : user.isAuthenticated ? 'bolt' : 'lock_open'}</span>
+              </span>
+              <div className="flex-[1_1_260px] flex flex-col gap-2 min-w-0">
+                <div className="flex justify-between gap-3 text-[14px]">
+                  <span className="font-semibold">
+                    {user.isPro
+                      ? 'Pro Tactician ($7/month)'
+                      : user.isAuthenticated
+                        ? 'Daily free AI match analyses'
+                        : 'Sign in to unlock AI Match Agents'}
+                  </span>
+                  <span className="fc-num text-muted">
+                    {user.isPro
+                      ? 'Unlimited analyses'
+                      : user.isAuthenticated
+                        ? `${freeUsed} of ${freeTotal} used today`
+                        : '3 free matches/day'}
+                  </span>
+                </div>
+                {!user.isPro && user.isAuthenticated && (
+                  <div className="h-1.5 rounded-full bg-raised overflow-hidden">
+                    <div className="fc-grow h-full rounded-full bg-info" style={{ width: `${(freeUsed / freeTotal) * 100}%` }} />
+                  </div>
+                )}
+              </div>
+              {!user.isPro && (
+                user.isAuthenticated ? (
+                  <button type="button" className="fc-btn fc-btn-ghost" onClick={() => setCurrentScreen('pro')}>Unlimited · $7/mo</button>
+                ) : (
+                  <button type="button" className="fc-btn fc-btn-primary" onClick={() => setCurrentScreen('signin')}>Sign in / Create account</button>
+                )
+              )}
+            </section>
+
+            {showMidweek && midweekFixtures.length > 0 && (
+              <section className="flex flex-col gap-4">
+                {sectionTitle('Midweek', `Tue – Thu · ${midweekFixtures.length} ${midweekFixtures.length === 1 ? 'match' : 'matches'}`)}
+                {grid(midweekFixtures)}
+              </section>
+            )}
+
+            {showWeekend && weekendFixtures.length > 0 && (
+              <section className="flex flex-col gap-4">
+                {sectionTitle('Weekend', `Fri – Mon · ${weekendFixtures.length} ${weekendFixtures.length === 1 ? 'match' : 'matches'}`)}
+                {grid(weekendFixtures)}
+              </section>
+            )}
+
+            {!heroMatch && midweekFixtures.length === 0 && weekendFixtures.length === 0 &&
+              emptyNote(`No top picks for ${selectedLeague}. Try another league or switch to All fixtures.`)}
+          </>
+        )}
+
+        {/* All fixtures */}
+        {feedMode === 'all' && !loadingMatches && matches.length > 0 && (
+          <section className="flex flex-col gap-4">
+            {sectionTitle('All fixtures', `${allFilteredFixtures.length} upcoming`)}
+            {allFilteredFixtures.length > 0
+              ? grid(allFilteredFixtures)
+              : emptyNote(`No upcoming fixtures for ${selectedLeague}.`)}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

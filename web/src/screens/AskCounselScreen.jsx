@@ -1,37 +1,59 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { sendAgentQuery } from '../services/api';
-import StatBallLogo from '../components/StatBallLogo';
+import { CounselBot, BallSpinner, formatKickoff } from '../components/Brand';
+
+const COVERAGE = [
+  { team: 'Premier League', value: 380, percent: 90 },
+  { team: 'LaLiga', value: 380, percent: 90 },
+  { team: 'Serie A', value: 380, percent: 90 },
+  { team: 'Bundesliga', value: 306, percent: 75 },
+  { team: 'Champions League', value: 125, percent: 35 },
+  { team: 'Europa League', value: 125, percent: 35 },
+];
+
+const QUICK_PROMPTS = [
+  'When Osasuna plays at home, show average corners',
+  'Show Real Madrid last 5 matches xG',
+  'Which teams have high foul averages?',
+  'Show top teams with low opponent corners',
+  'Compare Bayern Munich vs FC Cologne historical xG',
+  'List highest rated midfielders in Serie A'
+];
 
 export default function AskCounselScreen() {
-  const { setCurrentScreen, activeMatch, dbStats } = useApp();
-  const [showReasoning, setShowReasoning] = useState(false);
+  const { setCurrentScreen, activeMatch, dbStats, user, handleAuthRequired } = useApp();
+  const [showSchema, setShowSchema] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isQuerying, setIsQuerying] = useState(false);
+  const [expandedSqlIds, setExpandedSqlIds] = useState({});
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    if (!user.isAuthenticated) {
+      handleAuthRequired('ask');
+    }
+  }, [user.isAuthenticated, handleAuthRequired]);
+
+  const matchCount = dbStats.metrics?.matches || 1636;
+  const playerCount = dbStats.metrics?.players || 5352;
 
   const [chatHistory, setChatHistory] = useState([
     {
       id: 'welcome',
-      query: 'Football Counsel Tactical Intelligence Engine',
-      sql: 'SELECT COUNT(*) FROM match_stats;',
-      reasoning: `Tactical engine initialized and calibrated across European competitions.`,
-      narrative: 'Welcome to Counsel AI! Ask any question about team stats, corner trends, fouls, or expected goals:',
-      detail: `Accessing ${dbStats.metrics?.matches || 1600}+ indexed fixtures and ${dbStats.metrics?.players || 5000}+ player profiles across top European leagues.`,
-      metric_label: 'Coverage Status',
-      chartData: [
-        { team: 'Premier League', value: 380, percent: 90, color: 'emerald' },
-        { team: 'LaLiga', value: 380, percent: 90, color: 'cyan' },
-        { team: 'Serie A', value: 380, percent: 90, color: 'emerald' },
-        { team: 'Bundesliga', value: 306, percent: 75, color: 'cyan' },
-        { team: 'Champions League', value: 125, percent: 35, color: 'emerald' },
-      ],
-      followUps: [
-        'When Osasuna plays at home, show average corners',
-        'Show Real Madrid last 5 matches xG',
-        'Which teams have high foul averages?'
-      ]
+      isWelcome: true,
+      narrative: 'Ask me anything about team and player history: expected goals (xG), corners, fouls, cards or player ratings.',
+      detail: `I search ${Number(matchCount).toLocaleString()}+ matches and ${Number(playerCount).toLocaleString()}+ player profiles across Europe's top leagues.`,
+      followUps: QUICK_PROMPTS.slice(0, 4)
     }
   ]);
+
+  useEffect(() => {
+    // Skip the first paint so opening the screen doesn't jump to the bottom
+    if (chatHistory.length > 1 || isQuerying) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [chatHistory, isQuerying]);
 
   const handleSend = async (text) => {
     const q = text || inputValue;
@@ -42,9 +64,13 @@ export default function AskCounselScreen() {
     setIsQuerying(true);
 
     try {
-      const response = await sendAgentQuery(q, matchName);
-      if (response) {
-        setChatHistory(prev => [...prev, response]);
+      const result = await sendAgentQuery(q, matchName);
+      if (!result.ok && result.code === 'AUTH_REQUIRED') {
+        handleAuthRequired('ask');
+        return;
+      }
+      if (result.data) {
+        setChatHistory(prev => [...prev, result.data]);
       }
     } catch (e) {
       console.error('Chat query error:', e);
@@ -53,194 +79,220 @@ export default function AskCounselScreen() {
     }
   };
 
+  const toggleSql = (id) => {
+    setExpandedSqlIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const promptStyle = { whiteSpace: 'normal', height: 'auto', minHeight: 36, padding: '6px 14px', textAlign: 'left' };
+
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#FAF8FF] dark:bg-[#0B0F17] overflow-y-auto custom-scroll px-3 md:px-8 py-5 pb-28 md:pb-32 transition-colors duration-200">
-      <div className="w-full max-w-[860px] mx-auto flex flex-col gap-5">
-        
-        {/* Active DB Telemetry Banner */}
-        <div className="flex items-center justify-center">
-          <div className="inline-flex items-center gap-1.5 bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] px-3.5 py-1.5 rounded-full text-[11px] text-[#64748B] dark:text-[#94A3B8] shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-[#10B981] shadow-[0_0_6px_#10B981]" />
-            <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Live SQL Engine:</span>
-            <span className="font-mono">match_stats & players connected</span>
-          </div>
-        </div>
+    <div className="flex-1 overflow-y-auto custom-scroll">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-7 pb-10 flex flex-wrap gap-6 items-start">
 
-        {chatHistory.map((item) => (
-          <div key={item.id} className="space-y-4">
-            {/* User Question Bubble */}
-            <div className="flex justify-end w-full">
-              <div className="bg-[#E2E8F0] dark:bg-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC] text-sm md:text-base rounded-2xl rounded-tr-sm p-3.5 md:p-4 max-w-[88%] md:max-w-[82%] leading-relaxed border border-[#CBD5E1] dark:border-[#273647]/50 shadow-sm transition-colors">
-                {item.query}
-              </div>
-            </div>
+        {/* Conversation column */}
+        <div className="flex-[999_1_560px] min-w-0 flex flex-col gap-5">
 
-            {/* Collapsible Reasoning & SQL Pill */}
-            <div className="flex justify-start">
-              <button 
-                onClick={() => setShowReasoning(prev => !prev)}
-                className="bg-white dark:bg-[#131B2E] hover:bg-[#F8FAFC] dark:hover:bg-[#1A243D] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#64748B] dark:text-[#94A3B8] px-3.5 py-1.5 rounded-full inline-flex items-center gap-2 transition-colors active:scale-95 shadow-xs"
-              >
-                <span className="material-symbols-outlined text-[14px] text-[#059669] dark:text-[#10B981]">terminal</span>
-                <span className="truncate max-w-[280px] sm:max-w-[420px]">{item.reasoning}</span>
-                <span className="material-symbols-outlined text-[14px]">
-                  {showReasoning ? 'expand_less' : 'expand_more'}
+          {/* Which match the chat is about */}
+          <div className="fc-surface fc-rise rounded-[14px] px-4 py-3 flex items-center gap-3 flex-wrap">
+            <span className="material-symbols-outlined text-accent" aria-hidden="true" style={{ fontSize: 18 }}>my_location</span>
+            {activeMatch ? (
+              <>
+                <span className="text-[14px] text-muted">Talking about</span>
+                <span className="text-[14px] font-semibold">
+                  {activeMatch.home_team} vs {activeMatch.away_team}
+                  <span className="font-normal text-muted fc-num"> · {formatKickoff(activeMatch.match_time)}</span>
                 </span>
-              </button>
-            </div>
+              </>
+            ) : (
+              <span className="text-[14px] text-muted">No match selected: questions cover every league</span>
+            )}
+            <button
+              type="button"
+              onClick={() => setCurrentScreen('matches')}
+              className="ml-auto bg-transparent border-0 p-0 cursor-pointer text-[14px] font-medium text-accent hover:underline"
+            >
+              {activeMatch ? 'Change match' : 'Pick a match'}
+            </button>
+          </div>
 
-            {/* Expanded SQL Display */}
-            {showReasoning && item.sql && (
-              <div className="bg-[#0E1420] text-[#10B981] p-3 rounded-xl border border-[#1E293B] text-xs font-mono overflow-x-auto">
-                <div className="text-[10px] text-[#94A3B8] uppercase font-bold mb-1">Executed SQL:</div>
-                <code>{item.sql}</code>
+          {/* Messages */}
+          <div role="log" aria-live="polite" className="flex flex-col gap-5 py-1">
+            {chatHistory.map((item, index) => {
+              const id = item.id || index;
+              return (
+                <div key={id} className="fc-msg flex flex-col gap-3">
+                  {!item.isWelcome && (
+                    <div className="self-end max-w-[85%] px-4 py-3 rounded-[16px_16px_4px_16px] bg-raised text-[16px] leading-relaxed">
+                      {item.query}
+                    </div>
+                  )}
+
+                  <div className="flex gap-3 items-start">
+                    <span className="w-8 h-8 rounded-[10px] bg-accent-soft inline-flex items-center justify-center shrink-0">
+                      <CounselBot size={24} />
+                    </span>
+                    <div className="min-w-0 flex-1 flex flex-col gap-3 pt-0.5">
+                      <p className="m-0 text-[16px] leading-[1.7]">{item.narrative}</p>
+                      {item.detail && <p className="m-0 text-[14px] leading-relaxed text-muted">{item.detail}</p>}
+
+                      {item.chartData && item.chartData.length > 0 && !item.isWelcome && (
+                        <div className="fc-surface rounded-[12px] p-4 flex flex-col gap-2.5">
+                          <div className="fc-label">{item.metric_label || 'Query results'}</div>
+                          {item.chartData.map((row, rIdx) => (
+                            <div key={rIdx} className="flex items-center gap-3 text-[13px]">
+                              <span className="w-[140px] shrink-0 truncate text-muted" title={row.team}>{row.team}</span>
+                              <div className="flex-1 h-2 rounded-full bg-raised overflow-hidden">
+                                <div className={`fc-grow h-full rounded-full ${row.color === 'emerald' ? 'bg-accent' : 'bg-info'}`} style={{ width: `${row.percent}%` }} />
+                              </div>
+                              <span className="fc-num font-bold w-10 text-right shrink-0">
+                                {typeof row.value === 'number' ? row.value.toFixed(1) : row.value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {item.reasoning && !item.isWelcome && (
+                        <div className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSql(id)}
+                            aria-expanded={!!expandedSqlIds[id]}
+                            className="self-start max-w-full inline-flex items-center gap-2 min-h-[36px] px-3 rounded-[10px] border border-line bg-transparent text-muted text-[13px] cursor-pointer hover:bg-raised transition-colors"
+                          >
+                            <span className="material-symbols-outlined" aria-hidden="true" style={{ fontSize: 16 }}>terminal</span>
+                            <span className="truncate">{item.reasoning}</span>
+                            <span className={`material-symbols-outlined fc-chev ${expandedSqlIds[id] ? 'open' : ''}`} aria-hidden="true" style={{ fontSize: 18 }}>expand_more</span>
+                          </button>
+                          {expandedSqlIds[id] && item.sql && <pre className="fc-code fc-reveal m-0">{item.sql}</pre>}
+                        </div>
+                      )}
+
+                      {item.followUps && item.followUps.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {item.followUps.map((chip, idx) => (
+                            <button key={idx} type="button" disabled={isQuerying} onClick={() => handleSend(chip)} className="fc-pill" style={promptStyle}>
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {isQuerying && (
+              <div className="fc-msg flex gap-3 items-center text-accent">
+                <BallSpinner size={32} />
+                <span aria-label="Counsel is typing" className="flex gap-[5px]">
+                  <span className="fc-dot" /><span className="fc-dot" /><span className="fc-dot" />
+                </span>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Suggestions and composer, kept in reach at the bottom */}
+          <div className="sticky bottom-0 bg-canvas pt-3 pb-2 flex flex-col gap-3 transition-colors duration-300">
+            {!isQuerying && (
+              <div className="flex gap-2 overflow-x-auto custom-scroll sm:flex-wrap">
+                {QUICK_PROMPTS.map((p, idx) => (
+                  <button key={idx} type="button" onClick={() => handleSend(p)} className="fc-pill">
+                    {p}
+                  </button>
+                ))}
               </div>
             )}
 
-            {/* Response Card with Split Layout */}
-            <section className="bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-xl p-4 md:p-6 shadow-sm flex flex-col gap-5 transition-colors">
-              {/* Card Header */}
-              <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#1E293B] pb-3">
-                <div className="flex items-center gap-2">
-                  <StatBallLogo size={20} />
-                  <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Counsel Tactical Analyst</span>
-                </div>
-                <span className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono">Live Analysis</span>
-              </div>
-
-              {/* Responsive Interior: Text & Bar Chart */}
-              <div className="flex flex-col lg:flex-row gap-6">
-                {/* Left: Text Analysis & Follow-ups */}
-                <div className="lg:w-[45%] flex flex-col justify-between gap-4">
-                  <div>
-                    <p className="text-sm md:text-base text-[#0F172A] dark:text-[#F8FAFC] leading-relaxed">
-                      {item.narrative}
-                    </p>
-                    <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-2 leading-normal">
-                      {item.detail}
-                    </p>
-                  </div>
-
-                  {/* Follow-up Prompt Chips */}
-                  {item.followUps && item.followUps.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2">
-                      {item.followUps.map((chip, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => handleSend(chip)}
-                          className="bg-[#F1F5F9] dark:bg-[#1E293B]/80 hover:bg-[#E2E8F0] dark:hover:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#0F172A] dark:text-[#F8FAFC] px-3 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors active:scale-95"
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${idx === 0 ? 'bg-[#059669] dark:bg-[#10B981]' : 'bg-[#0284C7] dark:bg-[#0EA5E9]'}`} />
-                          <span>{chip}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Right: Horizontal Bar Chart */}
-                {item.chartData && item.chartData.length > 0 && (
-                  <div className="lg:w-[55%] flex flex-col bg-[#F8FAFC] dark:bg-[#0E1420] border border-[#E2E8F0] dark:border-[#1E293B] rounded-lg p-4 transition-colors">
-                    <div className="flex items-center justify-between pb-3 mb-2 border-b border-[#E2E8F0] dark:border-[#1E293B]/70">
-                      <span className="font-mono text-[11px] uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
-                        {item.metric_label || 'TACTICAL COVERAGE'}
-                      </span>
-                      <span className="font-mono text-[11px] text-[#059669] dark:text-[#10B981] bg-[#ECFDF5] dark:bg-[#10B981]/10 px-2 py-0.5 rounded border border-[#A7F3D0] dark:border-[#10B981]/30">
-                        Live Metrics
-                      </span>
-                    </div>
-
-                    <div className="relative flex flex-col gap-2.5 pt-1">
-                      {item.chartData.map((row, rIdx) => (
-                        <div key={rIdx} className="relative z-10 flex items-center h-6 text-xs">
-                          <span className="w-[100px] shrink-0 text-[#0F172A] dark:text-[#F8FAFC] font-medium text-right pr-3 truncate" title={row.team}>
-                            {row.team}
-                          </span>
-                          <div className="flex-1 flex items-center relative h-full">
-                            <div 
-                              className={`h-[18px] rounded-sm transition-all duration-500 shadow-sm ${
-                                row.color === 'emerald' 
-                                   ? 'bg-[#059669] dark:bg-[#10B981]' 
-                                  : 'bg-[#0284C7] dark:bg-[#0EA5E9]'
-                              }`}
-                              style={{ width: `${row.percent}%` }}
-                            />
-                            <span className="ml-2 font-mono text-[11px] text-[#0F172A] dark:text-[#F8FAFC] font-semibold">
-                              {typeof row.value === 'number' ? row.value.toFixed(1) : row.value}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-          </div>
-        ))}
-
-        {/* Loading Query Bubble */}
-        {isQuerying && (
-          <div className="flex justify-start">
-            <div className="bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] rounded-2xl p-4 flex items-center gap-3 text-xs font-mono text-[#64748B] dark:text-[#94A3B8] shadow-xs">
-              <span className="material-symbols-outlined text-[18px] animate-spin text-[#059669] dark:text-[#10B981]">
-                refresh
-              </span>
-              <span>Analyzing tactical data & computing metrics...</span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Floating Bottom Chat Input Dock */}
-      <div className="fixed bottom-0 left-0 md:left-[72px] lg:left-[240px] right-0 bg-gradient-to-t from-[#FAF8FF] via-[#FAF8FF] dark:from-[#0B0F17] dark:via-[#0B0F17] to-transparent pt-6 pb-4 px-4 md:px-8 z-30 transition-colors duration-200">
-        <div className="w-full max-w-[860px] mx-auto space-y-2">
-          {/* Quick Prompts Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1">
-            {[
-              'Show Osasuna home corners',
-              'Show Real Madrid last 5 matches',
-              'Compare foul averages for Arsenal',
-              'Show top teams with low opponent corners'
-            ].map((p, idx) => (
-              <button
-                key={idx}
-                disabled={isQuerying}
-                onClick={() => handleSend(p)}
-                className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-white dark:bg-[#131B2E] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] dark:text-[#94A3B8] hover:text-[#059669] dark:hover:text-[#10B981] whitespace-nowrap transition-colors shadow-xs disabled:opacity-50"
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
-          {/* Input Form */}
-          <form 
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSend();
-            }}
-            className="flex items-center gap-2 bg-white dark:bg-[#131B2E] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#059669]/50 dark:hover:border-[#10B981]/50 focus-within:border-[#059669] dark:focus-within:border-[#10B981] rounded-xl px-3 py-2 shadow-lg transition-colors"
-          >
-            <input
-              type="text"
-              value={inputValue}
-              disabled={isQuerying}
-              onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Ask Counsel AI any tactical question (e.g., Osasuna home corners or Real Madrid xG)..."
-              className="flex-1 bg-transparent border-0 text-xs md:text-sm text-[#0F172A] dark:text-[#F8FAFC] placeholder-[#94A3B8] dark:placeholder-[#64748B] focus:ring-0 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!inputValue.trim() || isQuerying}
-              className="w-8 h-8 rounded-lg bg-[#059669] hover:bg-[#047857] dark:bg-[#10B981] dark:hover:bg-[#059669] disabled:opacity-40 text-white dark:text-[#0B0F17] flex items-center justify-center transition-all shadow-sm active:scale-95"
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSend();
+              }}
+              className="fc-compose fc-surface rounded-[16px] pl-[18px] pr-2 py-2 flex items-center gap-2.5"
             >
-              <span className="material-symbols-outlined text-[18px]">
-                {isQuerying ? 'hourglass_top' : 'send'}
-              </span>
-            </button>
-          </form>
+              <label htmlFor="ask-counsel" className="sr-only">Your question</label>
+              <input
+                id="ask-counsel"
+                type="text"
+                value={inputValue}
+                disabled={isQuerying}
+                onChange={(e) => setInputValue(e.target.value)}
+                placeholder="Ask about form, corners, fouls, xG…"
+                autoComplete="off"
+                className="flex-1 min-w-0 h-11 border-0 outline-none bg-transparent text-ink text-[16px] placeholder:text-muted"
+              />
+              <button
+                type="submit"
+                disabled={!inputValue.trim() || isQuerying}
+                className="fc-btn fc-btn-primary"
+                style={{ width: 44, padding: 0 }}
+                aria-label="Send question"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">send</span>
+              </button>
+            </form>
+            <p className="m-0 text-center text-[12px] text-muted">
+              Answers are built from historical match data and may not reflect late team news.
+            </p>
+          </div>
         </div>
+
+        {/* Side column: what data is behind the answers */}
+        <aside className="flex-[1_1_300px] min-w-0 lg:sticky lg:top-7">
+          <section className="fc-surface fc-rise rounded-[20px] p-5 sm:p-6 flex flex-col gap-5" style={{ animationDelay: '0.1s' }}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-accent" aria-hidden="true">query_stats</span>
+                <h2 className="fc-display m-0 text-[18px] font-semibold">Data coverage</h2>
+              </div>
+              <span className="fc-chip fc-chip-ok"><span className="fc-live" style={{ width: 6, height: 6 }} />Live</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-[12px] bg-raised p-3.5">
+                <div className="fc-display fc-num text-[24px] font-bold">{Number(matchCount).toLocaleString()}</div>
+                <div className="text-[13px] text-muted">Matches</div>
+              </div>
+              <div className="rounded-[12px] bg-raised p-3.5">
+                <div className="fc-display fc-num text-[24px] font-bold">{Number(playerCount).toLocaleString()}</div>
+                <div className="text-[13px] text-muted">Players</div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3.5">
+              {COVERAGE.map((row) => (
+                <div key={row.team} className="flex flex-col gap-1.5">
+                  <div className="flex justify-between gap-3 text-[13px]">
+                    <span className="font-medium">{row.team}</span>
+                    <span className="fc-num text-muted">{row.value} matches</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-raised overflow-hidden">
+                    <div className="fc-grow h-full rounded-full bg-accent" style={{ width: `${row.percent}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-2 pt-1 border-t border-line">
+              <button
+                type="button"
+                onClick={() => setShowSchema((prev) => !prev)}
+                aria-expanded={showSchema}
+                className="w-full min-h-[44px] flex items-center gap-2 bg-transparent border-0 p-0 text-ink text-[14px] font-semibold cursor-pointer text-left"
+              >
+                <span className="material-symbols-outlined text-muted" aria-hidden="true" style={{ fontSize: 18 }}>terminal</span>
+                <span className="flex-1">What the counsel can query</span>
+                <span className={`material-symbols-outlined text-muted fc-chev ${showSchema ? 'open' : ''}`} aria-hidden="true">expand_more</span>
+              </button>
+              {showSchema && (
+                <pre className="fc-code fc-reveal m-0">TABLE match_stats (match_id, competition, match_time, home_team, away_team, home_score, away_score, xg_home, xg_away, corners_home, corners_away, fouls_home, fouls_away, possession_home, possession_away, ...);</pre>
+              )}
+            </div>
+          </section>
+        </aside>
       </div>
     </div>
   );

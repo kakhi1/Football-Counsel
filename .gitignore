@@ -34,8 +34,12 @@ test_headers.py
 fetch_html.py
 wc_qualifiers_parser.py
 deploy_script.py
+# Archives & Deployment Bundles
 deploy.zip
-.zip
+*.zip
+interserver_parsers/.env
+interserver_parsers/venv/
+*.log
 *.bak
 
 # Private / Local Info & Temporary Review Docs
@@ -51,3 +55,26 @@ dist/
 web/dist/
 .vite/
 web/stitch_raw/
+VPS_PARSER_RECREATION_GUIDE.md
+interserver_parsers/DEPLOYMENT_GUIDE.md
+parser_bundesliga.py
+parser_champions_league.py
+parser_core.py
+parser_europa_league.py
+parser_laliga.py
+parser_premier_league.py
+parser_serie_a.py
+run_all_parsers.py
+interserver_parsers/.env.example
+interserver_parsers/parser_bundesliga.py
+interserver_parsers/parser_champions_league.py
+interserver_parsers/parser_core.py
+interserver_parsers/parser_europa_league.py
+interserver_parsers/parser_laliga.py
+interserver_parsers/parser_premier_league.py
+interserver_parsers/parser_serie_a.py
+interserver_parsers/run_all_parsers.py
+main_parser.py
+main_parser.py
+interserver_parsers/setup_vps.sh
+main_parser.py

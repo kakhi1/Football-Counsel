@@ -549,6 +549,8 @@ def setup_and_clean_db(conn, is_postgres: bool):
             marquee_reason TEXT,
             home_formation TEXT DEFAULT '4-3-3',
             away_formation TEXT DEFAULT '4-2-3-1',
+            home_logo TEXT,
+            away_logo TEXT,
             updated_at TEXT
         )
     """)
@@ -563,6 +565,8 @@ def setup_and_clean_db(conn, is_postgres: bool):
         cur.execute("ALTER TABLE upcoming_fixtures ADD COLUMN IF NOT EXISTS marquee_reason TEXT;")
         cur.execute("ALTER TABLE upcoming_fixtures ADD COLUMN IF NOT EXISTS home_formation TEXT DEFAULT '4-3-3';")
         cur.execute("ALTER TABLE upcoming_fixtures ADD COLUMN IF NOT EXISTS away_formation TEXT DEFAULT '4-2-3-1';")
+        cur.execute("ALTER TABLE upcoming_fixtures ADD COLUMN IF NOT EXISTS home_logo TEXT;")
+        cur.execute("ALTER TABLE upcoming_fixtures ADD COLUMN IF NOT EXISTS away_logo TEXT;")
     else:
         cur.execute("PRAGMA table_info(upcoming_fixtures)")
         existing_cols = {row[1] for row in cur.fetchall()}
@@ -572,6 +576,8 @@ def setup_and_clean_db(conn, is_postgres: bool):
             ("marquee_reason", "TEXT", "NULL"),
             ("home_formation", "TEXT", "'4-3-3'"),
             ("away_formation", "TEXT", "'4-2-3-1'"),
+            ("home_logo", "TEXT", "NULL"),
+            ("away_logo", "TEXT", "NULL"),
         ]
         for col_name, col_type, default_val in cols_to_add:
             if col_name not in existing_cols:
@@ -637,6 +643,15 @@ def get_real_network_utc_now() -> datetime:
     return datetime.utcnow()
 
 
+def _espn_team_logo(team: dict):
+    """Returns the crest image link for an ESPN team object, or None when ESPN supplies none."""
+    logo = team.get("logo")
+    if not logo:
+        logos = team.get("logos") or []
+        logo = logos[0].get("href") if logos and isinstance(logos[0], dict) else None
+    return logo or None
+
+
 def _extract_espn_pre_events(
     events: list[dict],
     comp_name: str,
@@ -697,6 +712,9 @@ def _extract_espn_pre_events(
             "away_team": away_norm,
             "api_home_name": raw_home,
             "api_away_name": raw_away,
+            # Club crest image links supplied by ESPN (may be missing for some teams)
+            "home_logo": _espn_team_logo(home_comp.get("team", {})),
+            "away_logo": _espn_team_logo(away_comp.get("team", {})),
         })
         seen_ids.add(ev_id)
         added += 1
@@ -909,6 +927,8 @@ def fetch_from_football_data_api(api_key: str, known_teams: list[str], window_da
                 "away_team": away_norm,
                 "api_home_name": raw_home,
                 "api_away_name": raw_away,
+                "home_logo": m.get("homeTeam", {}).get("crest") or None,
+                "away_logo": m.get("awayTeam", {}).get("crest") or None,
             })
 
     print(f"[Sync] Retrieved {len(fixtures)} scheduled fixtures from football-data.org")
@@ -985,12 +1005,13 @@ def save_fixtures_to_conn(conn, is_postgres: bool, fixtures: list[dict], clear_s
                 fixture_id, competition, match_date, venue,
                 home_team, away_team, api_home_name, api_away_name,
                 ai_summary, ai_insights, impact_score, is_marquee, marquee_reason,
-                home_formation, away_formation, updated_at
+                home_formation, away_formation, home_logo, away_logo, updated_at
             ) VALUES (
                 {param}, {param}, {param}, {param},
                 {param}, {param}, {param}, {param},
                 {param}, {param}, {param}, {param},
-                {param}, {param}, {param}, {param}
+                {param}, {param}, {param}, {param},
+                {param}, {param}
             )
         """
         cur.execute(insert_sql, (
@@ -1009,6 +1030,8 @@ def save_fixtures_to_conn(conn, is_postgres: bool, fixtures: list[dict], clear_s
             f.get("marquee_reason", f["competition"]),
             f.get("home_formation", "4-3-3"),
             f.get("away_formation", "4-2-3-1"),
+            f.get("home_logo"),
+            f.get("away_logo"),
             now_str
         ))
         saved += 1

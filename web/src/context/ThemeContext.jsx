@@ -20,7 +20,7 @@ export function ThemeProvider({ children }) {
     // Update browser tab favicon dynamically to match active theme
     const favicon = document.getElementById('app-favicon') || document.querySelector("link[rel*='icon']");
     if (favicon) {
-      favicon.setAttribute('href', isDark ? '/football_ball_dark.svg' : '/football_ball_light.svg');
+      favicon.setAttribute('href', isDark ? '/orbit_dark.svg' : '/orbit_light.svg');
     }
 
     if (isDark) {
